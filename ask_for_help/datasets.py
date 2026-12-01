@@ -19,6 +19,7 @@ import copy
 from glob import glob
 import random
 import shutil
+import albumentations as A
 
 class ISIC2017(Dataset):
     def __init__(self, path, mode):
@@ -77,11 +78,76 @@ class ISIC2017_2(Dataset):
         super(ISIC2017_2, self).__init__()
         self.path = path
         self.mode = mode
+        self.classes = {'nv':2, 'mel':0, 'bkl':1}
+        self.img_list = glob(os.path.join(self.path, self.mode, 'nv','*'))\
+            + glob(os.path.join(self.path, self.mode, 'mel','*'))\
+            + glob(os.path.join(self.path, self.mode, 'bkl','*'))
+        if self.mode=='train':
+            self.img_list += glob(os.path.join(self.path, 'nv_add', '*'))
+            self.img_list += glob(os.path.join(self.path, 'mel_add', '*'))
+            self.img_list += glob(os.path.join(self.path, 'bkl_add', '*'))
+        self.t = self.init_transforms()
+        self.to_tensor = transforms.ToTensor()
+        
+    def __len__(self):
+        return len(self.img_list)
+    
+    def __getitem__(self, idx):
+        img_path = self.img_list[idx]
+        img_name = img_path.split('/')[-1].split('.')[0]
+        img = Image.open(img_path).convert('RGB')
+        label = img_path.split('/')[-2]
+        if '_add' in label:
+            label = label.split('_')[0]
+        lbl = self.classes[label]
+        try:
+            mask = Image.open(os.path.join(self.path, f'mask_{self.mode}', label, img_name +'_segmentation.png'))
+            img = np.array(img)
+            mask = np.array(mask)
+            transformed = self.t(image=img, mask=mask)
+            t_img = transformed['image']
+            t_mask = transformed['mask']
+            t_img = self.to_tensor(t_img)
+            t_mask = self.to_tensor(t_mask)
+        except:
+            img = np.array(img)
+            transformed = self.t(image=img)
+            t_img = transformed['image']
+            t_img = self.to_tensor(t_img)
+            t_mask = torch.zeros([1,224,224])
+        return t_img, lbl, t_mask, idx
+    
+    def init_transforms(self):
+        if self.mode=='train':
+            t = A.Compose([
+                # A.Resize(256,256),
+                # A.CenterCrop(224,224),
+                A.Resize(224,224),
+                A.HorizontalFlip(p=0.5),
+                A.VerticalFlip(p=0.5),
+                A.Rotate((-10,10)),
+                A.Normalize()
+            ])
+        else:
+            t = A.Compose([
+                A.Resize(256,256),
+                A.CenterCrop(224,224),
+                # A.Resize(224,224),
+                A.Normalize()
+            ])
+        return t
+
+class ISIC2017_3(Dataset):
+    def __init__(self, path, mode, idx_list=[]):
+        super(ISIC2017_3, self).__init__()
+        self.path = path
+        self.mode = mode
         self.classes = {'nv':1, 'mel':0, 'bkl':1}
         self.img_list = glob(os.path.join(self.path, self.mode, 'nv','*'))\
             + glob(os.path.join(self.path, self.mode, 'mel','*'))\
             + glob(os.path.join(self.path, self.mode, 'bkl','*'))
         self.imgt, self.maskt = self.init_transforms()
+        self.idx_list = idx_list
             
     def __len__(self):
         return len(self.img_list)
@@ -96,62 +162,19 @@ class ISIC2017_2(Dataset):
         img = self.imgt(img)
         mask = self.maskt(mask)
         label = self.classes[label]
-        # p1 = random.random()
-        # p2 = random.random()
-        # if p1 > 0.5 and self.mode=='train':
-        #     img, mask = F2.hflip(img), F2.hflip(mask)
-        # if p2 > 0.5 and self.mode=='train':
-        #     img, mask = F2.vflip(img), F2.vflip(mask)
-        return img, label, mask, idx
-    
-    def init_transforms(self):
-        normalize = transforms.Normalize(mean=[0.485, 0.456, 0.406],std=[0.229, 0.224, 0.225])
-
-        img_transform = []
-        mask_transform = []
-        
-        img_transform.append(transforms.Resize((256,256)))
-        img_transform.append(transforms.CenterCrop((224,224)))
-        img_transform.append(transforms.ToTensor())
-        img_transform.append(normalize)
-        
-        mask_transform.append(transforms.Resize((256,256)))
-        mask_transform.append(transforms.CenterCrop((224,224)))
-        mask_transform.append(transforms.ToTensor())
-        
-        return transforms.Compose(img_transform), transforms.Compose(mask_transform)
-
-class ISIC2017_3(Dataset):
-    def __init__(self, path, mode):
-        super(ISIC2017_3, self).__init__()
-        self.path = path
-        self.mode = mode
-        self.classes = {'nv':1, 'mel':1, 'bkl':0}
-        self.img_list = glob(os.path.join(self.path, self.mode, 'nv','*'))\
-            + glob(os.path.join(self.path, self.mode, 'mel','*'))\
-            + glob(os.path.join(self.path, self.mode, 'bkl','*'))
-        self.imgt, self.maskt = self.init_transforms()
-            
-    def __len__(self):
-        return len(self.img_list)
-    
-    def __getitem__(self, idx):
-        img_path = self.img_list[idx]
-        img_name = img_path.split('/')[-1].split('.')[0]
-        img = Image.open(img_path).convert('RGB')
-        label = img_path.split('/')[-2]
-        mask = Image.open(os.path.join(self.path, f'mask_{self.mode}', label, img_name +'_segmentation.png'))
-        # print(label)
-        img = self.imgt(img)
-        mask = self.maskt(mask)
-        label = self.classes[label]
-        # p1 = random.random()
-        # p2 = random.random()
-        # if p1 > 0.5 and self.mode=='train':
-        #     img, mask = F2.hflip(img), F2.hflip(mask)
-        # if p2 > 0.5 and self.mode=='train':
-        #     img, mask = F2.vflip(img), F2.vflip(mask)
-        return img, label, mask, idx
+        p1 = random.random()
+        p2 = random.random()
+        if p1 > 0.5 and self.mode=='train':
+            img, mask = F2.hflip(img), F2.hflip(mask)
+        if p2 > 0.5 and self.mode=='train':
+            img, mask = F2.vflip(img), F2.vflip(mask)
+        if idx in self.idx_list:
+            mask = mask.view(1, mask.shape[1], mask.shape[2])
+            img_c = torch.cat([img, mask], dim=0)
+        else:
+            dummy = torch.ones([1, mask.shape[1], mask.shape[2]])
+            img_c = torch.cat([img, dummy], dim=0)
+        return img_c, label, mask, idx
     
     def init_transforms(self):
         normalize = transforms.Normalize(mean=[0.485, 0.456, 0.406],std=[0.229, 0.224, 0.225])
@@ -398,9 +421,11 @@ class CUB200(Dataset):
         img = self.imgt(img)
         mask = self.maskt(mask)
         p1 = random.random()
+        p2 = random.random()
         if p1 > 0.5 and self.mode=='train':
             img, mask = F2.hflip(img), F2.hflip(mask)
-
+        if p2 > 0.5 and self.mode=='train':
+            img, mask = F2.vflip(img), F2.vflip(mask)
         return img, label, mask, idx
 
     def init_transforms(self):

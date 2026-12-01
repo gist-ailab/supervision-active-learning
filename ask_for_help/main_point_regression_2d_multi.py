@@ -14,18 +14,19 @@ from torchvision.models.feature_extraction import create_feature_extractor
 from torch.utils.data import WeightedRandomSampler
 from torch.utils.data import DataLoader, SubsetRandomSampler, Subset, WeightedRandomSampler
 from datasets import *
-from utils import *
+from utils2 import *
+from model import PPM
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--dpath1', type=str, default='/ailab_mat/dataset/HAM10000/')
-parser.add_argument('--dpath2', type=str, default='/home/yunjae_heo/datas/isic2017/balanced_train')
-parser.add_argument('--spath', type=str, default='/ailab_mat/personal/heo_yunjae/supervision_active_learning/ask_for_help/parameters/HAM10000')
+parser.add_argument('--dpath2', type=str, default='/SSDg/yjh/datas/CUB_dataset/datas')
+parser.add_argument('--spath', type=str, default='/ailab_mat/personal/heo_yunjae/supervision_active_learning/ask_for_help/parameters/CUB200')
 parser.add_argument('--pretrained', type=str, default='/ailab_mat/personal/heo_yunjae/supervision_active_learning/ask_for_help/parameters/HAM10000/seed0/ham10000_origin/model.pth')
-parser.add_argument('--epoch1', type=int, default=60)
+parser.add_argument('--epoch1', type=int, default=10)
 parser.add_argument('--epoch2', type=int, default=10)
-parser.add_argument('--dataset', type=str, default='ISIC2017')
+parser.add_argument('--dataset', type=str, default='CUB200')
 parser.add_argument('--query', type=str, default='')
-parser.add_argument('--batch', type=int, default=28)
+parser.add_argument('--batch', type=int, default=24)
 parser.add_argument('--lr', type=float, default=1e-4)
 parser.add_argument('--lr2', type=float, default=1e-4)
 parser.add_argument('--beta1', type=float, default=0.9)
@@ -36,7 +37,7 @@ parser.add_argument('--mode', type=str, default='point')
 parser.add_argument('--ratio', type=float, default=1.0)
 parser.add_argument('--note', type=str, default='')
 parser.add_argument('--num_train', type=int, default=20)
-parser.add_argument('--num_trial', type=int, default=10)
+parser.add_argument('--num_trial', type=int, default=5)
 parser.add_argument('--f_size', type=int, default=7)
 args = parser.parse_args()
 
@@ -108,20 +109,8 @@ if args.dataset == 'CUB200':
     testloader2 = DataLoader(testset2, args.batch, shuffle=False, num_workers=4)
     testloader3 = DataLoader(testset3, args.batch, shuffle=False, num_workers=4)
 
-    model = models.resnet50(weights=models.ResNet50_Weights.DEFAULT)
-    model.fc = nn.Linear(2048, 200)
-    if args.mode == 'base':
-        model = model.to(device1)
-    else:
-        return_nodes = {
-            'layer1':'l1',
-            'layer2':'l2',
-            'layer3':'l3',
-            'layer4':'l4',
-            'fc':'fc'
-        }
-        model = create_feature_extractor(model, return_nodes=return_nodes)
-        model = model.to(device1)
+    model = PPM(num_class=200)
+    model = model.to(device1)
 
 torch.backends.cudnn.benchmark = True
 
@@ -143,41 +132,27 @@ if args.mode=='point':
     for trial in range(args.num_trial):
         print('Trial : ', trial)
         if args.dataset == 'ISIC2017':
-            model = models.resnet50(weights=None)
-            if not args.pretrained=='None':
-                model.fc = nn.Linear(2048, 7)
-                pretrained = torch.load(args.pretrained)
-                model.load_state_dict(pretrained)
-            model.fc = nn.Linear(2048, 2)
+            model = init_model(device=device1, name='resnet18')
         if args.dataset == 'CUB200':
-            model = models.resnet50(weights=models.ResNet50_Weights.IMAGENET1K_V1)
-            model.fc = nn.Linear(2048, 200)
-        if args.mode == 'base':
-            model = model.to(device1)
-        else:
-            return_nodes = {
-                'layer1':'l1',
-                'layer2':'l2',
-                'layer3':'l3',
-                'layer4':'l4',
-                'fc':'fc'
-            }
-            model = create_feature_extractor(model, return_nodes=return_nodes)
+            model = PPM(num_class=200)
             model = model.to(device1)
 
-        optimizer = optim.Adam(model.parameters(), args.lr, betas=[args.beta1, args.beta2], eps=1e-8)
+        optimizer = optim.SGD(model.parameters(), args.lr)
+        # optimizer = optim.Adam(model.parameters(), args.lr, betas=[args.beta1, args.beta2], eps=1e-8)
         criterion = nn.CrossEntropyLoss()
         # criterion2 = nn.CrossEntropyLoss()
         criterion2 = nn.BCELoss()
+        lr_scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=30, gamma=0.5)
 
         MinLoss = 999
         for i in range(0, args.epoch2):
-            point_regression3(i, model, testloader1, criterion, criterion2, optimizer, device1, feat_size=(args.f_size, args.f_size))
-            MinLoss = regression_test3(i, model, testloader3, criterion, criterion2, device1, MinLoss, save_path, feat_size=(args.f_size, args.f_size))
-            # MinLoss = test(i, model, testloader3, criterion, device1, MinLoss, save_path, reg_head)
-            # metric(model, testloader2, num_classes=3, device=device1)
+            position_prediction(i, model, testloader1, criterion, criterion2, optimizer, device1, feat_size=(args.f_size, args.f_size))
+            MinLoss = test(i, model, testloader3, criterion, device1, MinLoss, save_path)
+            # MinLoss = regression_test3(i, model, testloader3, criterion, criterion2, device1, MinLoss, save_path, feat_size=(args.f_size, args.f_size))
+            lr_scheduler.step()
+            # print(MinLoss)
         model.load_state_dict(torch.load(os.path.join(save_path, 'model.pth')))
         # test(-1, model, testloader2, criterion, device1, MinLoss, save_path)
         if args.dataset == 'CUB200': num_classes=200
-        if args.dataset == 'ISIC2017': num_classes=2
+        if args.dataset == 'ISIC2017': num_classes=3
         metric(model, testloader2, num_classes=num_classes, device=device1)
