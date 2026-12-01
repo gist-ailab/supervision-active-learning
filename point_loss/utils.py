@@ -53,13 +53,16 @@ class F1_score(nn.Module):
         f1 = 2 * (precision*recall) / (precision + recall + self.epsilon)
         return f1.item()
     
+def _base_heatmap():
+    coordinates = torch.arange(256, dtype=torch.get_default_dtype())
+    rows, columns = torch.meshgrid(coordinates, coordinates, indexing="ij")
+    return torch.stack((columns, rows), dim=-1)
+
+
 class img_aug_feature_sim(nn.Module):
     def __init__(self):
         super().__init__()
-        self.base_heatmap = torch.zeros((256,256,2))
-        for x in range(256):
-            for y in range(256):
-                self.base_heatmap[x,y,:] = torch.tensor([y,x])
+        self.base_heatmap = _base_heatmap()
         
     def get_centers(self, cams):
         return [(cam_i==torch.max(cam_i)).nonzero() for cam_i in cams]
@@ -96,10 +99,7 @@ class img_aug_feature_sim(nn.Module):
 class feature_aug_feature_sim(nn.Module):
     def __init__(self):
         super().__init__()
-        self.base_heatmap = torch.zeros((256,256,2))
-        for x in range(256):
-            for y in range(256):
-                self.base_heatmap[x,y,:] = torch.tensor([y,x])
+        self.base_heatmap = _base_heatmap()
         
     def get_centers(self, cam):
         return [(cam_i==torch.max(cam_i)).nonzero() for cam_i in cam]
