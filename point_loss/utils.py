@@ -7,47 +7,31 @@ from tqdm import tqdm
 from resnet import *
 from torchvision.utils import save_image
 
-def get_rand_augment(dataset):
-    if dataset == 'cifar10':
-        mean = (0.4914, 0.4822, 0.4465)
-        std = (0.2023, 0.1994, 0.2010)
-        size = 32
-    elif dataset == 'stl10':
-        mean = (0.4408, 0.4279, 0.3867)
-        std = (0.2682, 0.2610, 0.2686)
-        size = 96
-    else:
-        mean = (0.5071, 0.4867, 0.4408)
-        std = (0.2675, 0.2565, 0.2761)
-        size = 32
+_DATASET_AUGMENTATION = {
+    "cifar10": ((0.4914, 0.4822, 0.4465), (0.2023, 0.1994, 0.2010), 32),
+    "stl10": ((0.4408, 0.4279, 0.3867), (0.2682, 0.2610, 0.2686), 96),
+}
+_DEFAULT_AUGMENTATION = ((0.5071, 0.4867, 0.4408), (0.2675, 0.2565, 0.2761), 32)
 
-    normalize = transforms.Normalize(mean=mean, std=std)
-    train_transform = transforms.Compose([
+
+def get_rand_augment(dataset):
+    mean, std, size = _DATASET_AUGMENTATION.get(dataset, _DEFAULT_AUGMENTATION)
+    return transforms.Compose([
         transforms.RandomHorizontalFlip(),
-        transforms.RandomCrop(size=size, padding=int(size*0.125), padding_mode='reflect'),
+        transforms.RandomCrop(size=size, padding=int(size * 0.125), padding_mode='reflect'),
         transforms.ToTensor(),
-        normalize,
+        transforms.Normalize(mean=mean, std=std),
     ])
-    return train_transform
+
 
 def get_test_augment(dataset):
-    if dataset == 'cifar10':
-        mean = (0.4914, 0.4822, 0.4465)
-        std = (0.2023, 0.1994, 0.2010)
-    elif dataset == 'stl10':
-        mean = (0.4408, 0.4279, 0.3867)
-        std = (0.2682, 0.2610, 0.2686)
-    else:
-        mean = (0.5071, 0.4867, 0.4408)
-        std = (0.2675, 0.2565, 0.2761)
-    
-    normalize = transforms.Normalize(mean=mean, std=std)
-    test_transform = transforms.Compose([
+    mean, std, _ = _DATASET_AUGMENTATION.get(dataset, _DEFAULT_AUGMENTATION)
+    return transforms.Compose([
         transforms.ToTensor(),
-        normalize,
+        transforms.Normalize(mean=mean, std=std),
     ])
-    return test_transform
-        
+
+
 class F1_score(nn.Module):
     def __init__(self):
         super().__init__()
