@@ -132,3 +132,7 @@ dmypy.json
 *.jpg
 *.png
 
+*batch*
+*.meta
+*.tar.gz
+*.txt
